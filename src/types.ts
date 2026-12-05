@@ -16,7 +16,9 @@ export interface ResolveSecret {
 
 export interface ResolveLayer {
   /** `"group"` (a composed group) or `"app"` (the app environment). */
-  source: "group" | "app";
+  source: "group" | "app" | "branch";
+  keyGeneration?: string;
+  recipient?: { principalType: string; principalId: string };
   environmentId: string;
   slug: string;
   groupSlug?: string;

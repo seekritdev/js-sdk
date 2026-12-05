@@ -87,6 +87,7 @@ export class Seekrit {
 
   private async fetch(): Promise<ResolveResponse> {
     const params = new URLSearchParams();
+    if (this.token.includes("_v3.")) params.set("grants", "ml-kem-1024");
     for (const group of Object.keys(this.with).sort()) {
       params.append("with", `${group}:${this.with[group]}`);
     }

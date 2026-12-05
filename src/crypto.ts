@@ -10,11 +10,13 @@
  */
 import { SeekritCryptoError } from "./errors.js";
 import { interpolateSecrets } from "./interpolate.js";
-import type { ResolveResponse } from "./types.js";
+import type { ResolveLayer, ResolveResponse } from "./types.js";
 
 const HKDF_INFO = "seekrit/wrap-dek/v1";
 // Only the first two underscores are separators; the key segment may contain "_".
 const TOKEN_RE = /^(skt_[0-9A-Za-z]+)_(?:v2\.[A-Za-z0-9_-]{43}\.)?([A-Za-z0-9_-]+)$/;
+
+const UPGRADED_TOKEN = /^(skt_[0-9A-Za-z]+)_v3\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{85}[AQgw])$/;
 
 function utf8Encode(text: string): Uint8Array {
   return new TextEncoder().encode(text);
@@ -24,7 +26,7 @@ function utf8Decode(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes);
 }
 
-function fromBase64Url(text: string): Uint8Array {
+function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
   const base64 = text.replaceAll("-", "+").replaceAll("_", "/");
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -78,14 +80,19 @@ export class TokenKey {
   private constructor(
     readonly tokenId: string,
     private readonly privateKey: CryptoKey,
+    private readonly seed?: string,
   ) {}
 
+  private recipient?: ReturnType<typeof import("./mlkem.js").createRecipient>;
+
   static async parse(token: string): Promise<TokenKey> {
-    const match = TOKEN_RE.exec(token);
+    const upgraded = UPGRADED_TOKEN.exec(token);
+    const match = upgraded ?? TOKEN_RE.exec(token);
     if (!match || match[0] !== token) {
       throw new SeekritCryptoError("MALFORMED_TOKEN", "not a valid seekrit service token");
     }
-    const [, tokenId, keyB64] = match as unknown as [string, string, string];
+    const tokenId = match[1]!;
+    const keyB64 = upgraded ? upgraded[3]! : match[2]!;
     try {
       const privateKey = await crypto.subtle.importKey(
         "pkcs8",
@@ -94,10 +101,24 @@ export class TokenKey {
         false,
         ["deriveBits"],
       );
-      return new TokenKey(tokenId, privateKey);
+      return new TokenKey(tokenId, privateKey, upgraded?.[4]);
     } catch {
       throw new SeekritCryptoError("MALFORMED_TOKEN", "service token private key is corrupted");
     }
+  }
+
+  async openLayer(layer: ResolveLayer, orgId: string): Promise<Uint8Array> {
+    if (layer.keyGeneration === undefined || layer.keyGeneration === "legacy") {
+      if (layer.recipient != null) throw new SeekritCryptoError("MALFORMED_BLOB", "unexpected legacy grant recipient");
+      return this.unwrapDek(layer.wrappedDek);
+    }
+    if (!this.seed || !orgId || !layer.environmentId || layer.recipient?.principalType !== "service_token" ||
+        layer.recipient.principalId !== this.tokenId) {
+      throw new SeekritCryptoError("DECRYPT_FAILED", "grant does not address this environment and service token");
+    }
+    const { createRecipient, openGrant } = await import("./mlkem.js");
+    this.recipient ??= createRecipient(fromBase64Url(this.seed));
+    return openGrant(await this.recipient, orgId, this.tokenId, layer);
   }
 
   /** Recover a 32-byte environment DEK from a `wd1.` blob. */
@@ -172,7 +193,7 @@ export async function materialize(
 ): Promise<Record<string, string>> {
   const merged: Record<string, string> = {};
   for (const layer of response.layers) {
-    const dek = await key.unwrapDek(layer.wrappedDek);
+    const dek = await key.openLayer(layer, response.scope.orgId);
     for (const secret of layer.secrets) {
       merged[secret.name] = await decryptSecret(
         dek,
@@ -186,6 +207,8 @@ export async function materialize(
 
 /** Extract only the independent auth credential. Never fall back to a raw token. */
 export function serviceTokenAuth(token: string): string {
+  const upgraded = UPGRADED_TOKEN.exec(token);
+  if (upgraded && upgraded[0] === token) return upgraded[1] + "_v2." + upgraded[2];
   const match = /^(skt_[0-9A-Za-z]+_v2\.[A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]+)?$/.exec(token);
   const auth = match?.[1];
   if (!match || match[0] !== token || !auth) {

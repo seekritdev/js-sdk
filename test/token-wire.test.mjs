@@ -24,6 +24,17 @@ for (const invalid of [v.token + ".extra", v.token + "\n", "skt_bad", `${v.token
 assert.equal(calls, 1);
 console.log("  ok  service token wire boundary and legacy rejection");
 
+const mixed = JSON.parse(readFileSync(new URL("../testdata/ml-kem-1024.json", import.meta.url)));
+const fetchMixed = async (url, init) => {
+  assert.equal(new URL(url).searchParams.get("grants"), "ml-kem-1024");
+  assert.equal(init.headers.authorization, `Bearer ${auth}`);
+  return Response.json(mixed.resolve);
+};
+const upgraded = new Seekrit({ token: mixed.token, fetch: fetchMixed });
+assert.equal((await upgraded.resolve()).RESULT, "postgres://group/db|from-mlkem-branch");
+mixed.resolve.layers.at(-1).recipient.principalId += "x";
+await assert.rejects(upgraded.resolve());
+
 let policyCalls = 0;
 const policyFetch = async (_url, init) => {
   policyCalls++;

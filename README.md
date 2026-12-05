@@ -349,7 +349,7 @@ const client = new Seekrit({ interpolate: false }); // get the stored text inste
 
 `GET /v1/resolve` returns ciphertext plus a data-encryption key wrapped to your
 token's public key. This SDK recovers the token's private key, unwraps the DEK
-(ECDH P-256 → HKDF-SHA256 → AES-256-GCM), and decrypts each secret
+(ML-KEM-1024 HPKE for upgraded environments, P-256 for legacy layers), and decrypts each secret
 (AES-256-GCM, AAD-bound to `environmentId/NAME`) — the exact scheme used by the
 CLI, `seekrit run`, and every other seekrit client. See
 [seekrit.dev/docs](https://seekrit.dev/docs/concepts/encryption).
@@ -436,7 +436,7 @@ Enroll an exact platform issuer/audience/subject policy before using this callba
 ## Service token v2
 
 Keep one `SEEKRIT_TOKEN`: `skt_<id>_v2.<auth-secret>.<private-key>`.
-The client sends only `skt_<id>_v2.<auth-secret>` to the API and uses the private
+An upgraded v3 bundle adds a local ML-KEM-1024 seed to the same `SEEKRIT_TOKEN`. A single resolve can combine upgraded and legacy layers. The client sends only `skt_<id>_v2.<auth-secret>` to the API and uses the private
 key locally to decrypt. Legacy tokens are rejected before any API request;
 upgrade clients and replace legacy tokens through the dashboard. A stolen
 HTTP credential cannot decrypt environment payloads, but stealing the full
