@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/mileszim/seekrit/compare/sdk-js-v0.13.0...sdk-js-v0.14.0) (2026-12-06)
+
+
+### Features
+
+* **vault:** upgrade executor wrapping keys to ML-KEM-1024 ([#727](https://github.com/mileszim/seekrit/issues/727)) ([9687b14](https://github.com/mileszim/seekrit/commit/9687b14401e053d35fe62b093b3d0c1631a6f143))
+
 ## [0.13.0](https://github.com/mileszim/seekrit/compare/sdk-js-v0.12.0...sdk-js-v0.13.0) (2026-12-05)
 
 
