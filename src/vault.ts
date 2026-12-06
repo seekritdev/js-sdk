@@ -35,8 +35,8 @@
  * A Connect link carries three things in its **fragment** (never sent to any
  * server): the connect token `t`, your executor's origin `x`, and the
  * thumbprint `k` of its wrapping key. `t` comes from the hosted API; `x` and `k`
- * come from *your* executor's `GET /v1/identity`, which this SDK reads (and
- * caches). The Connect page refuses to continue unless the executor at `x`
+ * come from *your* executor's `GET /v1/identity`, which this SDK reads for each link.
+ * The Connect page refuses to continue unless the executor at `x`
  * presents the key `k`. So an attacker who controls the hosted API or its
  * database still cannot point your users at a different executor or key — the
  * pin is built from a source they do not control.
@@ -316,7 +316,6 @@ export class Vault {
   private readonly executorToken: string;
   private readonly connectUrl: string;
   private readonly fetchImpl: typeof globalThis.fetch;
-  private identityPromise?: Promise<ExecutorIdentity>;
 
   constructor(options: VaultOptions = {}) {
     const key = options.key ?? readEnv("SEEKRIT_VAULT_KEY");
@@ -398,17 +397,10 @@ export class Vault {
 
   /**
    * Your executor's origin and current wrapping-key thumbprint — the `x` and
-   * `k` of every Connect link. Fetched once and cached for the client's life;
-   * an executor that rotates its key is picked up by a new `Vault` instance.
+   * `k` of every Connect link. Each link reads the current pin so long-lived backends pick up rotation.
    */
   identity(): Promise<ExecutorIdentity> {
-    this.identityPromise ??= this.executorJson<ExecutorIdentity>("GET", "/v1/identity").catch(
-      (err) => {
-        this.identityPromise = undefined;
-        throw err;
-      },
-    );
-    return this.identityPromise;
+    return this.executorJson<ExecutorIdentity>("GET", "/v1/identity");
   }
 
   readonly connect = {

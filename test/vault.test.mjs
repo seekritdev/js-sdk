@@ -114,9 +114,9 @@ await check("connect.create pins x and k from the executor, not from the API", a
   const toExecutor = calls.find((c) => c.url.startsWith("https://vault.instinct.test/"));
   assert.equal(toApi.headers.authorization, "Bearer skv_test_key");
   assert.equal(toExecutor.headers.authorization, "Bearer exec-token");
-  // Identity is cached.
+  // A long-lived backend picks up executor rotation on the next link.
   await vault.connect.create({ userRef: "u_123", providerId: "resend" });
-  assert.equal(calls.filter((c) => c.url.endsWith("/v1/identity")).length, 1);
+  assert.equal(calls.filter((c) => c.url.endsWith("/v1/identity")).length, 2);
 });
 
 await check("connect.get and connections.* talk to the hosted API", async () => {
