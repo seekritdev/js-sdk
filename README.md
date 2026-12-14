@@ -5,7 +5,7 @@ manager and credential broker for AI agents. Authenticate with a service
 token, resolve your environment, and get **decrypted** secrets — the API only
 ever returns ciphertext; decryption happens in your process.
 
-Pure **WebCrypto** + global `fetch`, so it runs unchanged on **Node 18+, Bun,
+Pure **WebCrypto** + global `fetch`, so it runs unchanged on **Node 22+, Bun,
 Deno, browsers, and Cloudflare Workers** — no Node built-ins, no polyfills.
 
 > This repo is a **read-only mirror** published from seekrit's monorepo so the

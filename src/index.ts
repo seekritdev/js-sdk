@@ -1,7 +1,7 @@
 /**
  * `@seekrit/sdk` — read-path SDK for the zero-knowledge secrets manager.
  *
- * Runs unchanged on Node 18+, Bun, Deno, browsers, and Cloudflare Workers
+ * Runs unchanged on Node 22+, Bun, Deno, browsers, and Cloudflare Workers
  * (pure WebCrypto + global `fetch`).
  *
  *     import { Seekrit } from "@seekrit/sdk";
