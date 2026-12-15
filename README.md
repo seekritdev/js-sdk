@@ -300,6 +300,48 @@ carrying a placeholder. Both entrypoints are server-only and refuse to load in a
 client bundle. Details:
 <https://seekrit.dev/docs/guides/react>.
 
+## Hono
+
+`@seekrit/sdk/hono` is middleware plus a proxy handler. It reads the token
+from `c.env.SEEKRIT_TOKEN` (a Worker secret) first, then the process
+environment, so the same app runs on Workers, Node, Bun and Deno:
+
+```ts
+import { Hono } from "hono";
+import { seekrit, seekritProxy, type SeekritVariables } from "@seekrit/sdk/hono";
+
+const app = new Hono<{ Variables: SeekritVariables }>();
+
+app.use("/api/*", seekrit());
+app.post("/api/charge", async (c) => {
+  const key = await c.var.seekrit.secret("STRIPE_SECRET_KEY"); // throws if absent
+  // ...
+});
+
+// The browser holds {{seekrit:OPENAI_API_KEY}}; this route holds the key.
+app.all("/ai/openai/*", seekritProxy({
+  basePath: "/ai/openai", // the mount; everything after it is forwarded
+  upstream: "https://api.openai.com",
+  allow: { "api.openai.com": ["OPENAI_API_KEY"] },
+  authorize: (c) => c.get("user") !== undefined,
+}));
+```
+
+The middleware resolves only when a handler asks, makes one resolve per
+request, and reuses it across requests for `ttlSeconds` (default 60).
+`c.var.seekrit` holds a reader, never the values. `scope: (c) => ({ with: … })`
+picks a tenant's slice per request.
+
+`seekritProxy` is `seekritRoute` (above) with Hono's `Context` in `authorize`,
+`scope`, `upstream` and `headers`. `basePath` is required, because Hono 5 no
+longer exposes the matched route to a library. Write it as you wrote the route,
+with any `app.route()` prefix and `:param` segments (`"/v1/ai/:provider"`).
+`hono` is not a dependency: the adapter types it structurally, and it is tested
+on Hono 4 and 5. For
+your app's own variable and binding types in a callback, name the context:
+`seekritProxy<Context<AppEnv>>({ … })`. Details:
+<https://seekrit.dev/docs/guides/hono>.
+
 ## Vite
 
 `@seekrit/sdk/vite` resolves your environment from inside `vite.config.ts`, so

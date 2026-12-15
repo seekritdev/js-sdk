@@ -28,8 +28,14 @@
     },
     "./route": {
       "types": "./dist/route.d.ts",
+      "workerd": "./dist/route.js",
+      "edge-light": "./dist/route.js",
       "browser": "./dist/route.browser.js",
       "default": "./dist/route.js"
+    },
+    "./hono": {
+      "types": "./dist/hono.d.ts",
+      "default": "./dist/hono.js"
     },
     "./cloudflare-computer": {
       "types": "./dist/cloudflare-computer.d.ts",
@@ -61,8 +67,8 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node test/vectors.test.mjs && node test/token-wire.test.mjs && node test/fetch.test.mjs && node test/mastra.test.mjs && node test/vite.test.mjs && node test/react.test.mjs && node test/route.test.mjs && node test/cloudflare-computer.test.mjs && node test/cloudflare-sandbox.test.mjs && node test/policy-vectors.test.mjs && node test/policy-source.test.mjs && node test/vault.test.mjs && node test/connect.test.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p test/tsconfig.json",
+    "test": "npm run build && node test/vectors.test.mjs && node test/token-wire.test.mjs && node test/fetch.test.mjs && node test/mastra.test.mjs && node test/vite.test.mjs && node test/react.test.mjs && node test/route.test.mjs && node test/hono.test.mjs && node test/cloudflare-computer.test.mjs && node test/cloudflare-sandbox.test.mjs && node test/policy-vectors.test.mjs && node test/policy-source.test.mjs && node test/vault.test.mjs && node test/connect.test.mjs",
     "prepack": "npm run build"
   },
   "keywords": [
@@ -88,6 +94,7 @@
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
+    "hono": "^5.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.6.0"

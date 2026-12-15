@@ -21,7 +21,7 @@ export interface SeekritOptions {
 }
 
 /** Read an env var across Node/Bun/Deno; returns undefined in the browser. */
-function readEnv(name: string): string | undefined {
+export function readEnv(name: string): string | undefined {
   const g = globalThis as {
     process?: { env?: Record<string, string | undefined> };
     Deno?: { env?: { get(k: string): string | undefined } };
