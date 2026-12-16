@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.16.0](https://github.com/mileszim/seekrit/compare/sdk-js-v0.15.0...sdk-js-v0.16.0) (2026-12-16)
+
+
+### Features
+
+* **sdk-js:** @seekrit/sdk/hono — middleware and placeholder proxy for Hono ([#815](https://github.com/mileszim/seekrit/issues/815)) ([c2889e0](https://github.com/mileszim/seekrit/commit/c2889e0ec0a94a064725e06b3fd914452f03a57c))
+
+
+### Bug Fixes
+
+* **sdk-js:** redact credentials the upstream echoes back ([#827](https://github.com/mileszim/seekrit/issues/827)) ([41c6801](https://github.com/mileszim/seekrit/commit/41c68017ecbd07fb82dc84cf88d4edd653fa552c))
+
 ## [0.15.0](https://github.com/mileszim/seekrit/compare/sdk-js-v0.14.0...sdk-js-v0.15.0) (2026-12-14)
 
 
