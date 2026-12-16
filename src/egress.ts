@@ -26,6 +26,7 @@ import {
   type PolicySource,
   type PolicySourceOptions,
 } from "./policy-source.js";
+import { Redactor, redactResponse, UNSCANNABLE_MESSAGE, unscannableResponse } from "./redact.js";
 import { describeOperation, refusalBody, refusalResponse } from "./refusal.js";
 import { type ClientSource, createResolver, type ResolveSource } from "./resolver.js";
 import {
@@ -62,8 +63,10 @@ export interface SeekritEgressRefusal {
    * was never sent. `"denied"` / `"unresolved"` — the operation was permitted
    * but a placeholder in it was not. `"bad_request"` — the request could not be
    * handled safely (an unbuffered body, or a placeholder that rewrote the host).
+   * `"bad_response"` — the request *was* sent, but its response could not be
+   * scanned for an echoed credential, so it was withheld.
    */
-  reason: "operation" | "denied" | "unresolved" | "bad_request" | "no_policy";
+  reason: "operation" | "denied" | "unresolved" | "bad_request" | "bad_response" | "no_policy";
   host: string;
   method: string;
   path: string;
@@ -71,7 +74,7 @@ export interface SeekritEgressRefusal {
   decision?: PolicyDecision;
   /** Present when `reason` is `"denied"` or `"unresolved"`. */
   secretName?: string;
-  /** The same text the sandbox receives in the 403/400 body. */
+  /** The same text the sandbox receives in the 403/400/502 body. */
   message: string;
 }
 
@@ -127,6 +130,16 @@ export interface SeekritEgressOptions {
   body?: boolean;
   /** Cap on a scanned body (default 2 MiB). Ignored when `body` is `false`. */
   maxBodyBytes?: number;
+  /**
+   * Replace a credential this request injected with `[redacted by seekrit]`
+   * wherever the upstream echoes it back, in headers or body (default `true`).
+   *
+   * Providers do this routinely — an "Invalid API Key provided: sk_live_…"
+   * error body is enough — and without it the sandbox reads the value the
+   * placeholder exists to keep from it. Streaming is preserved, and a request
+   * that injected nothing is not scanned.
+   */
+  redactResponses?: boolean;
   /** The fetch the gateway sends upstream with. Defaults to the global. */
   fetch?: typeof globalThis.fetch;
   /** Notified after a successful substitution. Names only — never values. */
@@ -163,6 +176,9 @@ export interface SeekritEgressOptions {
  * carry a substituted credential to a location no rule authorised. The 3xx goes
  * back to the sandbox, and if it follows the redirect that request arrives at
  * this gateway on its own account.
+ *
+ * On the way back, a credential the request injected is redacted from the
+ * response ({@link SeekritEgressOptions.redactResponses}).
  */
 export function seekritEgress(options: SeekritEgressOptions = {}): SeekritEgressGateway {
   const staticRules: AllowRule[] = [
@@ -186,6 +202,7 @@ export function seekritEgress(options: SeekritEgressOptions = {}): SeekritEgress
 
   const scanBody = options.body ?? true;
   const maxBodyBytes = Math.max(0, options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
+  const redactResponses = options.redactResponses ?? true;
   const plainFetch = options.fetch ?? globalThis.fetch;
   if (typeof plainFetch !== "function") {
     throw new SeekritError("no global fetch available; pass { fetch } explicitly");
@@ -307,6 +324,7 @@ export function seekritEgress(options: SeekritEgressOptions = {}): SeekritEgress
     let outUrl = url.href;
     let outBody: BodyInit | undefined = bodyBuffer;
     let outHeaders = headers;
+    let redactor: Redactor | undefined;
     if (touched) {
       const values = await resolver(options.with);
       const injected = new Set<string>();
@@ -376,6 +394,9 @@ export function seekritEgress(options: SeekritEgressOptions = {}): SeekritEgress
       if (injected.size > 0) {
         options.onInject?.({ ...where, names: [...injected].sort() });
       }
+      if (redactResponses) redactor = Redactor.create(injected, (name) => values[name]);
+      // The response has to be readable to be scanned.
+      if (redactor) outHeaders.set("accept-encoding", "identity");
     }
 
     // Whatever the sandbox claimed, the length is ours now: substitution changes
@@ -391,7 +412,18 @@ export function seekritEgress(options: SeekritEgressOptions = {}): SeekritEgress
       init.body = request.body;
       (init as { duplex?: string }).duplex = "half";
     }
-    return send(outUrl, init);
+    const response = await send(outUrl, init);
+    if (!redactor) return response;
+
+    // 4. The way back: an upstream that quotes the credential in an error body
+    //    or a redirect must not deliver it to the sandbox.
+    return (
+      redactResponse(response, redactor) ??
+      refuse(
+        { reason: "bad_response", ...where, message: UNSCANNABLE_MESSAGE },
+        unscannableResponse(),
+      )
+    );
   }
 
   return { fetch: (request: Request, ctx?: SeekritEgressContext) => handle(request, ctx) };

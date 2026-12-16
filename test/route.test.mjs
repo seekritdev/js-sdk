@@ -291,9 +291,11 @@ await check("the app's own cookie and session never reach the upstream", async (
     }),
     params("v1", "chat"),
   );
-  for (const dropped of ["cookie", "origin", "referer", "x-forwarded-for", "accept-encoding", "host"]) {
+  for (const dropped of ["cookie", "origin", "referer", "x-forwarded-for", "host"]) {
     assert.equal(seen.headers[dropped], undefined, dropped);
   }
+  // The browser's is dropped; ours asks for a body that can be scanned.
+  assert.equal(seen.headers["accept-encoding"], "identity");
   assert.equal(seen.headers["x-request-id"], "keep-me");
 });
 
@@ -463,6 +465,33 @@ await check("scope narrows the allowlist per request", async () => {
     params("v1", "chat"),
   );
   assert.equal(allowed.status, 200);
+});
+
+await check("a credential the upstream echoes never reaches the browser", async () => {
+  const secret = "sk-live-abc123def456";
+  const call = async (overrides) => {
+    const { handlers } = route({
+      client: fakeClient({ OPENAI_API_KEY: secret }),
+      respond: () =>
+        new Response(`{"error":"Invalid API Key provided: ${secret}"}`, {
+          status: 401,
+          headers: { "x-debug-auth": `Bearer ${secret}` },
+        }),
+      ...overrides,
+    });
+    return handlers.GET(
+      new Request("https://app.example.com/api/openai/v1/models", {
+        headers: { authorization: "Bearer {{seekrit:OPENAI_API_KEY}}" },
+      }),
+      params("v1", "models"),
+    );
+  };
+  const res = await call();
+  assert.equal(res.status, 401);
+  assert.equal(res.headers.get("x-debug-auth"), "Bearer [redacted by seekrit]");
+  assert.equal(await res.text(), '{"error":"Invalid API Key provided: [redacted by seekrit]"}');
+
+  assert.match(await (await call({ redactResponses: false })).text(), new RegExp(secret));
 });
 
 await check("the browser build of the entrypoint refuses to load", async () => {

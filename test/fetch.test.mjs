@@ -500,6 +500,24 @@ await check("policy: ports refuse with their own decision, and only where asked"
   assert.deepEqual(rulePorts({ http_ports: [80, 80] }), { https: [], http: [80] });
 });
 
+await check("redactResponses scrubs an echo when asked, and is off by default", async () => {
+  const secret = "sk-live-abc123def456";
+  const call = async (options) => {
+    const shim = seekritFetch({
+      allow: { "api.openai.com": ["OPENAI_API_KEY"] },
+      client: fakeClient({ OPENAI_API_KEY: secret }),
+      fetch: async () => new Response(`Invalid API Key provided: ${secret}`, { status: 401 }),
+      ...options,
+    });
+    const res = await shim("https://api.openai.com/v1/models", {
+      headers: { authorization: "Bearer {{seekrit:OPENAI_API_KEY}}" },
+    });
+    return res.text();
+  };
+  assert.equal(await call({ redactResponses: true }), "Invalid API Key provided: [redacted by seekrit]");
+  assert.equal(await call({}), `Invalid API Key provided: ${secret}`);
+});
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);

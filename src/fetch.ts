@@ -33,6 +33,7 @@ import {
   rulesFromAllow,
   transportOf,
 } from "./policy.js";
+import { Redactor, redactResponse, unscannableResponse } from "./redact.js";
 import { refusalResponse } from "./refusal.js";
 import { type ClientSource, createResolver, type ResolveSource } from "./resolver.js";
 import { hasPlaceholder, headerHasPlaceholder, type Lookup, substitute, substituteHeader } from "./substitute.js";
@@ -86,6 +87,17 @@ export interface SeekritFetchOptions {
    * here would break streaming uploads.
    */
   body?: boolean;
+  /**
+   * Replace a credential this request injected with `[redacted by seekrit]`
+   * wherever the upstream echoes it back, in headers or body.
+   *
+   * Off by default **here**, because this function runs in your process and its
+   * caller can already read the value. Turn it on when the response goes
+   * somewhere that cannot: a model's context, a tool result, a trace. It is on
+   * by default in `seekritRoute` and `seekritEgress`, whose callers are a
+   * browser and a sandbox.
+   */
+  redactResponses?: boolean;
   /** The fetch to send with. Defaults to the global at construction time. */
   fetch?: typeof globalThis.fetch;
   /**
@@ -236,12 +248,21 @@ export function seekritFetch(options: SeekritFetchOptions = {}): typeof globalTh
       });
     }
 
+    const redactor = options.redactResponses
+      ? Redactor.create(injected, (name) => values[name])
+      : undefined;
+    // The response has to be readable to be scanned.
+    if (redactor) nextHeaders.set("accept-encoding", "identity");
+
+    let response: Response;
     if (isRequestLike(input)) {
       const requestInit: RequestInit = { ...init, headers: nextHeaders };
       if (nextBody !== bodyInit) requestInit.body = nextBody;
-      return send(new Request(input, requestInit));
+      response = await send(new Request(input, requestInit));
+    } else {
+      response = await send(rewrittenUrl, { ...init, headers: nextHeaders, body: nextBody });
     }
-    return send(rewrittenUrl, { ...init, headers: nextHeaders, body: nextBody });
+    return redactor ? (redactResponse(response, redactor) ?? unscannableResponse()) : response;
   }
 
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

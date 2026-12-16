@@ -355,6 +355,116 @@ await check("seekritEgressPolicy keeps the gateway's own type and omits an absen
   assert.equal(pinned.gateway, g);
 });
 
+// --- The response on the way back -------------------------------------------
+//
+// Substitution keeps the credential out of the sandbox on the way out; a
+// provider that quotes it back would hand it straight over. The scanner itself
+// is pinned by redaction-vectors.test.mjs; these pin how the gateway uses it.
+
+const SECRET = "sk-live-abc123def456";
+const REDACTED = "[redacted by seekrit]";
+const echoGateway = (respond, extra) =>
+  gateway({ values: { OPENAI_API_KEY: SECRET }, respond, extra });
+const authed = (init = {}) =>
+  new Request("https://api.openai.com/v1/models", {
+    ...init,
+    headers: { authorization: "Bearer {{seekrit:OPENAI_API_KEY}}" },
+  });
+
+await check("a credential echoed in a response body is redacted", async () => {
+  const { egress, sent } = echoGateway(
+    () => new Response(`{"error":"Invalid API Key provided: ${SECRET}"}`, { status: 401 }),
+  );
+  const res = await egress.fetch(authed());
+  assert.equal(sent.seen[0].auth, `Bearer ${SECRET}`, "the upstream still gets the real value");
+  assert.equal(res.status, 401);
+  assert.equal(await res.text(), `{"error":"Invalid API Key provided: ${REDACTED}"}`);
+});
+
+await check("a credential echoed in response headers is redacted, cookies included", async () => {
+  const { egress } = echoGateway(() => {
+    const headers = new Headers({
+      location: `https://app.test/cb?token=${SECRET}`,
+      "x-request-id": "req_1",
+    });
+    headers.append("set-cookie", `a=${SECRET}; Path=/`);
+    headers.append("set-cookie", "b=2; Path=/");
+    return new Response(null, { status: 302, headers });
+  });
+  const res = await egress.fetch(authed());
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("location"), `https://app.test/cb?token=${REDACTED}`);
+  assert.equal(res.headers.get("x-request-id"), "req_1");
+  assert.deepEqual(res.headers.getSetCookie(), [`a=${REDACTED}; Path=/`, "b=2; Path=/"]);
+});
+
+await check("a streamed response still streams, and a split echo is caught", async () => {
+  let push;
+  const { egress } = echoGateway(
+    () =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            push = (text) => (text === null ? c.close() : c.enqueue(new TextEncoder().encode(text)));
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      ),
+  );
+  const res = await egress.fetch(authed());
+  const reader = res.body.getReader();
+  const next = async () => new TextDecoder().decode((await reader.read()).value);
+  // Delivered while the upstream is still open: nothing was buffered.
+  push("data: hello\n\n");
+  assert.equal(await next(), "data: hello\n\n");
+  push(`data: ${SECRET.slice(0, 9)}`);
+  assert.equal(await next(), "data: ");
+  push(`${SECRET.slice(9)}\n\n`);
+  assert.equal(await next(), `${REDACTED}\n\n`);
+  push(null);
+  assert.equal((await reader.read()).done, true);
+});
+
+await check("a redacted response does not keep the upstream's length or encoding", async () => {
+  const { egress, sent } = echoGateway(
+    () =>
+      // What a fetch hands back: the body already decoded, the headers not.
+      new Response(`key ${SECRET}`, {
+        headers: { "content-length": "24", "content-encoding": "gzip" },
+      }),
+  );
+  const res = await egress.fetch(authed());
+  assert.equal(sent.seen[0].headers.get("accept-encoding"), "identity");
+  assert.equal(res.headers.get("content-length"), null);
+  assert.equal(res.headers.get("content-encoding"), null);
+  assert.equal(await res.text(), `key ${REDACTED}`);
+});
+
+await check("a response whose encoding cannot be scanned is refused, not forwarded", async () => {
+  const refused = [];
+  const { egress } = echoGateway(
+    () => new Response("opaque", { headers: { "content-encoding": "zstd" } }),
+    { onRefuse: (r) => refused.push(r) },
+  );
+  const res = await egress.fetch(authed());
+  assert.equal(res.status, 502);
+  assert.equal(res.headers.get("x-seekrit-refusal"), "unsupported_encoding");
+  assert.doesNotMatch(await res.text(), /opaque/);
+  assert.equal(refused[0].reason, "bad_response");
+});
+
+await check("a request that injected nothing gets the upstream's response untouched", async () => {
+  const original = new Response(`public ${SECRET}`, { headers: { "content-encoding": "zstd" } });
+  const { egress } = echoGateway(() => original);
+  const res = await egress.fetch(new Request("https://api.openai.com/v1/models"));
+  assert.equal(res, original);
+});
+
+await check("redactResponses: false opts out", async () => {
+  const { egress } = echoGateway(() => new Response(SECRET), { redactResponses: false });
+  assert.equal(await (await egress.fetch(authed())).text(), SECRET);
+});
+
 if (failures > 0) {
   console.error(`\n${failures} cloudflare-computer test(s) failed`);
   process.exit(1);

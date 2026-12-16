@@ -118,7 +118,9 @@ Because it runs in your process, this is a weaker boundary than the
 [egress proxy](https://seekrit.dev/docs/guides/agent-proxy) — the same
 placeholder, substituted in a separate process. What it does buy: the value
 exists only inside one HTTP call, so it never reaches model context, a tool
-result, or a trace exporter. Full trade-off:
+result, or a trace exporter. The exception is a provider that echoes the key back
+("Invalid API Key provided: sk_live_…"); `redactResponses: true` replaces it with
+`[redacted by seekrit]`. Full trade-off:
 <https://seekrit.dev/docs/guides/agent-proxy/in-process>.
 
 ### Mastra
@@ -189,7 +191,9 @@ as already-parsed requests. So this is the proxy's boundary without the proxy's
 setup: no sidecar, no `HTTPS_PROXY`, no local CA. It is default-deny on the
 operation as well as the secret, so it is an egress firewall and not only a
 credential shim, and unlike the in-process shim above the workload cannot reach
-around it. `resolveEnv()` covers the other case — your own build or migration,
+around it. A credential the provider echoes back is redacted from the response,
+headers and body, before the sandbox sees it (`redactResponses: false` opts out).
+`resolveEnv()` covers the other case — your own build or migration,
 where the command must hold the value.
 
 Rules can also come from a **signed `ap1.` policy bundle** instead of from
@@ -294,7 +298,7 @@ const openai = createOpenAI({ baseURL: "/api/openai/v1", apiKey: "{{seekrit:OPEN
 `authorize` is required and has no default: this handler is reachable from the
 internet under your own cookies, so an unauthenticated one is an open credential
 proxy. It also drops `cookie` and any non-placeholder `authorization` on the way
-out, strips `set-cookie` on the way back, and — unlike `seekritFetch` — gates
+out, strips `set-cookie` and redacts an echoed key on the way back, and — unlike `seekritFetch` — gates
 *every* request against the allowlist's `methods` and `paths`, not only the ones
 carrying a placeholder. Both entrypoints are server-only and refuse to load in a
 client bundle. Details:

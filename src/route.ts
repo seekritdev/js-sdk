@@ -36,7 +36,8 @@
  *      does with the response.
  *
  * What it does buy: the key is never in the client bundle, never in
- * `localStorage`, never in a network tab, and a browser that is compromised
+ * `localStorage`, never in a network tab — a provider that echoes it in an error
+ * has it redacted on the way back — and a browser that is compromised
  * gains the ability to *use* the credential through your authenticated origin,
  * not to *take* it.
  *
@@ -126,6 +127,12 @@ export interface SeekritRouteOptions extends Omit<SeekritFetchOptions, "scope" |
   headers?: (headers: Headers, request: Request) => Headers;
   /** Refuse a body larger than this, in bytes (default 1 MiB). `0` disables the cap. */
   maxBodyBytes?: number;
+  /**
+   * Redact a credential this request injected wherever the upstream echoes it
+   * back, in headers or body (default `true`, unlike `seekritFetch`). The
+   * response goes to a browser, which must not receive the value.
+   */
+  redactResponses?: boolean;
   /** Distinct scopes to keep a resolved set for (default 64). */
   maxScopes?: number;
 }
@@ -306,7 +313,14 @@ export function seekritRoute(options: SeekritRouteOptions): SeekritRouteHandlers
   // The upstream is this handler's configuration, not the caller's choice, so
   // its port is not a question for the rules — the reverse-plane reading. The
   // flag carries that to the per-placeholder check inside seekritFetch too.
-  const fetchFor = scopedFetch({ ...fetchOptions, [OPERATOR_FIXED_DESTINATION]: true }, maxScopes);
+  const fetchFor = scopedFetch(
+    {
+      ...fetchOptions,
+      redactResponses: fetchOptions.redactResponses ?? true,
+      [OPERATOR_FIXED_DESTINATION]: true,
+    },
+    maxScopes,
+  );
 
   async function handle(request: Request, context?: RouteContext): Promise<Response> {
     if (!(await authorize(request))) {
